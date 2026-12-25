@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>XYZ</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: transparent; }
+#xyz { position: absolute; left: 0; top: 0; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; clip-path: circle(36%); will-change: transform; }
+#xyz.held { cursor: grabbing; }
+#xyz img { display: block; width: 100%; height: 100%; pointer-events: none; }
+</style>
+</head>
+<body>
+<div id="xyz"><img alt="" src="https://i-p.rmcdn.net/6501795a0d7d4600214e6df2/6714956/image-b7a7b6d4-248f-4cd5-a679-e69ddf2e21bb.png?w=555&amp;e=webp&amp;nll=true"></div>
+<script>
+(function () {
+  // Position of the picture inside the iframe, measured on a 1024 px wide page.
+  var PAGE = 1024, SIZE = 182, HOME_X = 620, HOME_Y = 53;
+  var GRAVITY = 3200, BOUNCE = 0.45, FRICTION = 0.45, MAX_SPEED = 3500;
+  var RETURN_AFTER = 10, RETURN_TIME = 1.1;
+  // Arrow tips relative to the picture centre, as a share of its size.
+  var TIPS = [[0, -0.245], [-0.247, 0.155], [0.23, 0.168]];
+  var STEP = 1 / 240;
+
+  var el = document.getElementById('xyz');
+  var calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // x, y are offsets of the centre from home, in page units; a is the angle.
+  var b = { x: 0, y: 0, a: 0, vx: 0, vy: 0, w: 0, raf: 0, acc: 0, rest: 0, home: true };
+  var K = Math.pow(SIZE * 0.19, 2);
+  var cx = HOME_X + SIZE / 2, cy = HOME_Y + SIZE / 2;
+  var k, left, right, top, floor;
+
+  function limit(v, m) { return Math.max(-m, Math.min(m, v)); }
+
+  function layout() {
+    k = (innerWidth || PAGE) / PAGE;
+    left = -cx; right = PAGE - cx;
+    top = -cy; floor = innerHeight / k - cy;
+    el.style.width = el.style.height = SIZE * k + 'px';
+    draw();
+  }
+
+  function draw() {
+    el.style.transform = 'translate(' + (HOME_X + b.x) * k + 'px,' + (HOME_Y + b.y) * k + 'px) rotate(' + b.a + 'rad)';
+  }
+
+  function hit(rx, ry, nx, ny, depth) {
+    b.x += nx * depth; b.y += ny * depth; b.touch = true;
+    var vx = b.vx - b.w * ry, vy = b.vy + b.w * rx, vn = vx * nx + vy * ny;
+    if (vn >= 0) return;
+    var rn = rx * ny - ry * nx;
+    var j = -(1 + (vn < -160 && !calm ? BOUNCE : 0)) * vn / (1 + rn * rn / K);
+    b.vx += j * nx; b.vy += j * ny; b.w += j * rn / K;
+    var tx = -ny, ty = nx, rt = rx * ty - ry * tx;
+    vx = b.vx - b.w * ry; vy = b.vy + b.w * rx;
+    var f = limit(-(vx * tx + vy * ty) / (1 + rt * rt / K), FRICTION * j);
+    b.vx += f * tx; b.vy += f * ty; b.w += f * rt / K;
+  }
+
+  function fall(dt) {
+    b.vy += GRAVITY * dt; b.w *= 1 - 0.5 * dt;
+    b.x += b.vx * dt; b.y += b.vy * dt; b.a += b.w * dt;
+    b.touch = false;
+    for (var i = 0; i < 3; i++) {
+      var c = Math.cos(b.a), s = Math.sin(b.a), px = TIPS[i][0] * SIZE, py = TIPS[i][1] * SIZE;
+      var rx = px * c - py * s, ry = px * s + py * c;
+      if (b.y + ry > floor) hit(rx, ry, 0, -1, b.y + ry - floor);
+      if (b.y + ry < top) hit(rx, ry, 0, 1, top - b.y - ry);
+      if (b.x + rx < left) hit(rx, ry, 1, 0, left - b.x - rx);
+      if (b.x + rx > right) hit(rx, ry, -1, 0, b.x + rx - right);
+    }
+    var still = b.touch && Math.abs(b.vx) < 14 && Math.abs(b.vy) < 30 && Math.abs(b.w) < 0.25;
+    b.rest = still ? b.rest + dt : 0;
+  }
+
+  function point(e) {
+    b.px = Math.max(0, Math.min(innerWidth, e.clientX)) / k - cx;
+    b.py = Math.max(0, Math.min(innerHeight, e.clientY)) / k - cy;
+  }
+
+  function hold(dt) {
+    var m = Math.min(1, dt * 18);
+    var ux = b.gvx + ((b.px - b.gx) / dt - b.gvx) * m, uy = b.gvy + ((b.py - b.gy) / dt - b.gvy) * m;
+    var ax = limit((ux - b.gvx) / dt, 12000), ay = limit((uy - b.gvy) / dt, 12000);
+    b.gx = b.px; b.gy = b.py; b.gvx = ux; b.gvy = uy;
+    var n = Math.max(1, Math.round(dt / STEP)), h = dt / n, c, s, rx, ry;
+    for (var i = 0; i <= n; i++) {
+      c = Math.cos(b.a); s = Math.sin(b.a);
+      rx = -(b.ox * c - b.oy * s); ry = -(b.ox * s + b.oy * c);
+      if (i === n) break;
+      if (!calm) b.w += (rx * (GRAVITY - ay) + ry * ax) / (K + rx * rx + ry * ry) * h;
+      b.w = limit(b.w * (1 - 3.5 * h), 25);
+      b.a += b.w * h;
+    }
+    b.x = b.gx + rx; b.y = b.gy + ry;
+    b.vx = limit(ux - b.w * ry, MAX_SPEED); b.vy = limit(uy + b.w * rx, MAX_SPEED);
+  }
+
+  function goHome() {
+    var turn = 2 * Math.PI;
+    b.a -= Math.round(b.a / turn) * turn;
+    b.back = { x: b.x, y: b.y, a: b.a, p: 0 };
+    b.t = performance.now();
+    run();
+  }
+
+  function fly(dt) {
+    var o = b.back;
+    o.p = calm ? 1 : Math.min(1, o.p + dt / RETURN_TIME);
+    var q = 1 - o.p, rem = o.p < 0.5 ? 1 - 4 * o.p * o.p * o.p : 4 * q * q * q;
+    b.x = o.x * rem; b.y = o.y * rem; b.a = o.a * rem;
+    if (o.p === 1) { b.back = null; b.home = true; }
+  }
+
+  function frame(t) {
+    b.raf = 0;
+    var dt = Math.max(0.001, Math.min(0.033, (t - b.t) / 1000));
+    b.t = t;
+    if (b.held) hold(dt);
+    else if (b.back) fly(dt);
+    else for (b.acc += dt; b.acc >= STEP; b.acc -= STEP) fall(STEP);
+    draw();
+    if (b.held || b.back || (!b.home && b.rest < 0.3)) run();
+  }
+
+  function run() { if (!b.raf) b.raf = requestAnimationFrame(frame); }
+
+  el.addEventListener('pointerdown', function (e) {
+    if (e.button || b.held) return;
+    e.preventDefault();
+    clearTimeout(b.timer);
+    b.back = null; b.home = false; b.held = true; b.id = e.pointerId;
+    el.classList.add('held');
+    point(e);
+    b.gx = b.px; b.gy = b.py; b.gvx = b.gvy = 0;
+    var dx = b.gx - b.x, dy = b.gy - b.y, c = Math.cos(b.a), s = Math.sin(b.a);
+    b.ox = dx * c + dy * s; b.oy = -dx * s + dy * c;
+    b.t = performance.now();
+    el.setPointerCapture(e.pointerId);
+    run();
+  });
+
+  el.addEventListener('pointermove', function (e) { if (b.held && e.pointerId === b.id) point(e); });
+
+  function release(e) {
+    if (!b.held || e.pointerId !== b.id) return;
+    b.held = false; b.acc = 0; b.rest = 0;
+    el.classList.remove('held');
+    b.timer = setTimeout(goHome, RETURN_AFTER * 1000);
+    run();
+  }
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+
+  addEventListener('resize', function () {
+    layout();
+    if (!b.home && !b.held && !b.back) { b.rest = 0; b.t = performance.now(); run(); }
+  });
+  layout();
+})();
+</script>
+</body>
+</html>
